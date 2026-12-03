@@ -705,7 +705,7 @@ func wait(ctx *CommandContext, s *storage.Storage) error {
 	if len(ctx.Args) < 2 {
 		return errors.New("invalid number of arguments for WAIT")
 	}
-	fmt.Fprint(ctx.Out, FormatInteger(0))
+	fmt.Fprint(ctx.Out, FormatInteger(ctx.ServerConfig.GetNumberOfReplicas()))
 	return nil
 }
 

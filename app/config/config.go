@@ -21,14 +21,14 @@ const (
 )
 
 type Config struct {
-	Port int
-	Role Role
-	MasterReplId string
+	Port             int
+	Role             Role
+	MasterReplId     string
 	MasterReplOffset int64
-	ReplicaOfHost string
-	ReplicaOfPort int
-	Replicas map[net.Conn]struct{}
-	Mu sync.RWMutex
+	ReplicaOfHost    string
+	ReplicaOfPort    int
+	Replicas         map[net.Conn]struct{}
+	Mu               sync.RWMutex
 }
 
 func NewConfig() *Config {
@@ -46,13 +46,13 @@ func NewConfig() *Config {
 		replicaOfPort = port
 	}
 	return &Config{
-		Port: *port,
-		Role: role,
-		MasterReplId: "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb",
+		Port:             *port,
+		Role:             role,
+		MasterReplId:     "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb",
 		MasterReplOffset: 0,
-		ReplicaOfHost: replicaOfHost,
-		ReplicaOfPort: replicaOfPort,
-		Replicas: make(map[net.Conn]struct{}),
+		ReplicaOfHost:    replicaOfHost,
+		ReplicaOfPort:    replicaOfPort,
+		Replicas:         make(map[net.Conn]struct{}),
 	}
 }
 
@@ -67,7 +67,6 @@ func parseReplicaOf(replicaValue string) (string, int, error) {
 	}
 	return parts[0], int(port), nil
 }
-
 
 func (sc *Config) RegisterReplica(c net.Conn) {
 	sc.Mu.Lock()
@@ -99,4 +98,11 @@ func (sc *Config) GetOffset() int64 {
 	defer sc.Mu.RUnlock()
 
 	return sc.MasterReplOffset
+}
+
+func (sc *Config) GetNumberOfReplicas() int {
+	sc.Mu.RLock()
+	defer sc.Mu.RUnlock()
+
+	return len(sc.Replicas)
 }

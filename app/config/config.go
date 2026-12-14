@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"log"
@@ -20,6 +21,11 @@ const (
 	SlaveRole  Role = "slave"
 )
 
+type Replica struct {
+	Conn      net.Conn
+	AckOffset int64
+}
+
 type Config struct {
 	Port             int
 	Role             Role
@@ -27,8 +33,9 @@ type Config struct {
 	MasterReplOffset int64
 	ReplicaOfHost    string
 	ReplicaOfPort    int
-	Replicas         map[net.Conn]struct{}
+	Replicas         map[net.Conn]*Replica
 	Mu               sync.RWMutex
+	AckChanged       chan struct{}
 }
 
 func NewConfig() *Config {
@@ -48,11 +55,12 @@ func NewConfig() *Config {
 	return &Config{
 		Port:             *port,
 		Role:             role,
-		MasterReplId:     "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb",
+		MasterReplId:     "75cd7bc10c49047e0d163660f3b90625b1af31dc",
 		MasterReplOffset: 0,
 		ReplicaOfHost:    replicaOfHost,
 		ReplicaOfPort:    replicaOfPort,
-		Replicas:         make(map[net.Conn]struct{}),
+		Replicas:         make(map[net.Conn]*Replica),
+		AckChanged:       make(chan struct{}),
 	}
 }
 
@@ -71,15 +79,21 @@ func parseReplicaOf(replicaValue string) (string, int, error) {
 func (sc *Config) RegisterReplica(c net.Conn) {
 	sc.Mu.Lock()
 	defer sc.Mu.Unlock()
-	sc.Replicas[c] = struct{}{}
+	sc.Replicas[c] = &Replica{
+		Conn: c,
+	}
 }
 
-func (sc *Config) PropagateCommand(c string) {
+func (sc *Config) PropagateCommand(c string, isAckRequest bool) {
 	sc.Mu.Lock()
 	defer sc.Mu.Unlock()
+	encoded := []byte(c)
+	if !isAckRequest && sc.Role == MasterRole {
+		sc.MasterReplOffset += int64(len(encoded))
+	}
 
 	for conn := range sc.Replicas {
-		if _, err := conn.Write([]byte(c)); err != nil {
+		if _, err := conn.Write(encoded); err != nil {
 			delete(sc.Replicas, conn)
 			continue
 		}
@@ -105,4 +119,54 @@ func (sc *Config) GetNumberOfReplicas() int {
 	defer sc.Mu.RUnlock()
 
 	return len(sc.Replicas)
+}
+
+func (sc *Config) UpdateReplicaOffset(clientConn net.Conn, offset int) error {
+	sc.Mu.Lock()
+	defer sc.Mu.Unlock()
+
+	replica, ok := sc.Replicas[clientConn]
+	if !ok {
+		return errors.New("couldn't find the replica connection")
+	}
+	if offset > int(replica.AckOffset) {
+		replica.AckOffset = int64(offset)
+
+		close(sc.AckChanged)
+		sc.AckChanged = make(chan struct{})
+	}
+
+	return nil
+}
+
+func (sc *Config) CountReplicasAcks() int {
+	sc.Mu.RLock()
+	defer sc.Mu.RUnlock()
+
+	count := 0
+	for _, replica := range sc.Replicas {
+		if replica.AckOffset >= sc.MasterReplOffset {
+			count++
+		}
+	}
+
+	return count
+}
+
+func (sc *Config) WaitForReplicas(ctx context.Context, required int) int {
+	for {
+		count := sc.CountReplicasAcks()
+
+		changed := sc.AckChanged
+
+		if count >= required {
+			return count
+		}
+
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return sc.CountReplicasAcks()
+		}
+	}
 }

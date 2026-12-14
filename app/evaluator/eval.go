@@ -10,7 +10,12 @@ import (
 	"github.com/codecrafters-io/redis-starter-go/app/storage"
 )
 
-func EvalProgram(n parser.Node, s *storage.Storage, c *command.RedisClient, config *config.Config) (string, error) {
+func EvalProgram(
+	n parser.Node,
+	s *storage.Storage,
+	c *command.RedisClient,
+	config *config.Config,
+)(string, bool, error) {
 	var buf bytes.Buffer
 	switch v := n.(type) {
 	case (parser.Array):
@@ -39,7 +44,7 @@ func EvalProgram(n parser.Node, s *storage.Storage, c *command.RedisClient, conf
 			currentCmd := cmdList[0]
 			if c.InTransaction && currentCmd.Name != "exec" && currentCmd.Name != "discard" {
 				c.TxQueue = append(c.TxQueue, currentCmd)
-				return command.FormatSimpleString("QUEUED"), nil
+				return command.FormatSimpleString("QUEUED"), true, nil
 			}
 			err := currentCmd.Cmd(
 				&command.CommandContext{
@@ -48,14 +53,23 @@ func EvalProgram(n parser.Node, s *storage.Storage, c *command.RedisClient, conf
 					C:            c,
 					ServerConfig: config,
 				}, s)
+
+			shouldWriteResponse := !isReplconfAck(currentCmd)
 			if err != nil {
-				return "", err
+				return "", shouldWriteResponse, err
 			}
 			if buf.Len() > 0 {
-				return buf.String(), nil
+				return buf.String(),shouldWriteResponse, nil
 			}
-			return command.FormatSimpleString("OK"), nil
+			return command.FormatSimpleString("OK"), shouldWriteResponse, nil
 		}
 	}
-	return command.FormatSimpleString("OK"), nil
+	return command.FormatSimpleString("OK"), true, nil
+}
+
+
+func isReplconfAck(cmd *command.CmdToExecute) bool {
+	return cmd.Name == "replconf" &&
+        len(cmd.Args) >= 1 &&
+        strings.EqualFold(cmd.Args[0], "ACK")
 }

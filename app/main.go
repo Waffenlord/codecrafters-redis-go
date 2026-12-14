@@ -63,10 +63,10 @@ func main() {
 
 }
 
-func handleServerConnection(c net.Conn, s *storage.Storage, config *config.Config) {
+func handleServerConnection(c net.Conn, s *storage.Storage, cfg *config.Config) {
 	defer c.Close()
 	r := bufio.NewReader(c)
-	handleCommand(c, r, s, config, true)
+	handleCommand(c, r, s, cfg, true)
 }
 
 func handleClientHandshake(
@@ -172,16 +172,21 @@ func handleCommand(
 				return
 			}
 			for _, parsedNode := range resultNodes {
-				encoded, err := evaluator.EvalProgram(parsedNode.N, s, &client, cfg)
+				encoded, shouldRespond, err := evaluator.EvalProgram(parsedNode.N, s, &client, cfg)
 				if err != nil {
 					log.Printf("error evaluating: %w", err)
 					fmt.Fprintf(c, "Error ocurred while evaluating: %w", err)
 					return
 				}
-				if expectsResponse || strings.Contains(encoded, "REPLCONF") {
+			
+				if expectsResponse && shouldRespond {
 					c.Write([]byte(encoded))
+				} else if cfg.Role == config.SlaveRole {
+					if strings.Contains(encoded, "REPLCONF") {
+						c.Write([]byte(encoded))
+					}
+					cfg.IncrementOffset(int64(parsedNode.ByteCount))
 				}
-				cfg.IncrementOffset(int64(parsedNode.ByteCount))
 			}
 		}
 	}

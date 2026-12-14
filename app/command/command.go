@@ -1,6 +1,7 @@
 package command
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -113,7 +114,7 @@ func set(ctx *CommandContext, s *storage.Storage) error {
 	}
 	s.Set(key, &data)
 	fmt.Fprint(ctx.Out, FormatSimpleString("OK"))
-	ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"SET"}, ctx.Args...)))
+	ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"SET"}, ctx.Args...)), false)
 	return nil
 }
 
@@ -166,7 +167,7 @@ func rpush(ctx *CommandContext, s *storage.Storage) error {
 		}
 		s.Set(key, newList)
 		fmt.Fprint(ctx.Out, FormatInteger(listLength))
-		ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"RPUSH"}, ctx.Args...)))
+		ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"RPUSH"}, ctx.Args...)), false)
 		return nil
 	}
 	switch data := v.(type) {
@@ -180,7 +181,7 @@ func rpush(ctx *CommandContext, s *storage.Storage) error {
 			newLength = data.AppendR(values[i])
 		}
 		fmt.Fprint(ctx.Out, FormatInteger(newLength))
-		ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"RPUSH"}, ctx.Args...)))
+		ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"RPUSH"}, ctx.Args...)), false)
 		return nil
 	default:
 		return errors.New("value stored should be a list")
@@ -266,7 +267,7 @@ func lpush(ctx *CommandContext, s *storage.Storage) error {
 		}
 		s.Set(key, newList)
 		fmt.Fprint(ctx.Out, FormatInteger(listLength))
-		ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"LPUSH"}, ctx.Args...)))
+		ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"LPUSH"}, ctx.Args...)), false)
 		return nil
 	}
 	switch data := v.(type) {
@@ -280,7 +281,7 @@ func lpush(ctx *CommandContext, s *storage.Storage) error {
 			newLength = data.AppendL(values[i])
 		}
 		fmt.Fprint(ctx.Out, FormatInteger(newLength))
-		ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"LPUSH"}, ctx.Args...)))
+		ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"LPUSH"}, ctx.Args...)), false)
 		return nil
 	default:
 		return errors.New("value stored should be a list")
@@ -343,7 +344,7 @@ func lpop(ctx *CommandContext, s *storage.Storage) error {
 		} else {
 			fmt.Fprint(ctx.Out, FormatBulkString(result[0]))
 		}
-		ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"LPOP"}, ctx.Args...)))
+		ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"LPOP"}, ctx.Args...)), false)
 		return nil
 	default:
 		return errors.New("value stored should be a list")
@@ -368,7 +369,7 @@ func blpop(ctx *CommandContext, s *storage.Storage) error {
 			values := list.Lpop(1)
 			if len(values) > 0 {
 				fmt.Fprint(ctx.Out, FormatArray([]string{key, values[0]}))
-				ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"BLPOP"}, ctx.Args...)))
+				ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"BLPOP"}, ctx.Args...)), false)
 				return nil
 			}
 
@@ -380,13 +381,13 @@ func blpop(ctx *CommandContext, s *storage.Storage) error {
 	if timeout == "0" {
 		v := <-ch
 		fmt.Fprint(ctx.Out, FormatArray([]string{key, v}))
-		ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"BLPOP"}, ctx.Args...)))
+		ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"BLPOP"}, ctx.Args...)), false)
 		return nil
 	} else {
 		select {
 		case v := <-ch:
 			fmt.Fprint(ctx.Out, FormatArray([]string{key, v}))
-			ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"BLPOP"}, ctx.Args...)))
+			ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"BLPOP"}, ctx.Args...)), false)
 			return nil
 		case <-time.After(time.Duration(timeoutFloat * float64(time.Second))):
 			fmt.Fprint(ctx.Out, FormatNullArray())
@@ -449,7 +450,7 @@ func xadd(ctx *CommandContext, s *storage.Storage) error {
 		}
 		s.Blocker.NotifyClient(key, "OK")
 		fmt.Fprint(ctx.Out, FormatBulkString(id))
-		ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"XADD"}, ctx.Args...)))
+		ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"XADD"}, ctx.Args...)), false)
 		return nil
 	default:
 		return errors.New("value stored should be a stream")
@@ -577,7 +578,7 @@ func incr(ctx *CommandContext, s *storage.Storage) error {
 
 	}
 	fmt.Fprint(ctx.Out, FormatInteger(result))
-	ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"INCR"}, ctx.Args...)))
+	ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{"INCR"}, ctx.Args...)), false)
 	return nil
 }
 
@@ -626,11 +627,11 @@ func exec(ctx *CommandContext, s *storage.Storage) error {
 		row.Reset()
 	}
 	fmt.Fprint(ctx.Out, FormatSimpleStringArray(results))
-	ctx.ServerConfig.PropagateCommand(FormatArray([]string{"MULTI"}))
+	ctx.ServerConfig.PropagateCommand(FormatArray([]string{"MULTI"}), false)
 	for _, replCmd := range queue {
-		ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{strings.ToUpper(replCmd.Name)}, replCmd.Args...)))
+		ctx.ServerConfig.PropagateCommand(FormatArray(append([]string{strings.ToUpper(replCmd.Name)}, replCmd.Args...)), false)
 	}
-	ctx.ServerConfig.PropagateCommand(FormatArray([]string{"EXEC"}))
+	ctx.ServerConfig.PropagateCommand(FormatArray([]string{"EXEC"}), false)
 	return nil
 }
 
@@ -677,6 +678,16 @@ func replconf(ctx *CommandContext, s *storage.Storage) error {
 			FormatArray([]string{"REPLCONF", "ACK", strconv.FormatInt(ctx.ServerConfig.GetOffset(), 10)}),
 		)
 		return nil
+	} else if firstArg == "ACK" {
+		newOffSet, err := strconv.Atoi(secondArg)
+		if err != nil {
+			return fmt.Errorf("Invalid replica offset: %w", err)
+		}
+		err = ctx.ServerConfig.UpdateReplicaOffset(ctx.C.ClientConn, newOffSet)
+		if err != nil {
+			return fmt.Errorf("Couldn't update the replica")
+		}
+		return nil
 	}
 
 	fmt.Fprint(ctx.Out, FormatSimpleString("OK"))
@@ -705,7 +716,29 @@ func wait(ctx *CommandContext, s *storage.Storage) error {
 	if len(ctx.Args) < 2 {
 		return errors.New("invalid number of arguments for WAIT")
 	}
-	fmt.Fprint(ctx.Out, FormatInteger(ctx.ServerConfig.GetNumberOfReplicas()))
+
+	firstArg := ctx.Args[0]
+	requiredReplicas, err := strconv.Atoi(firstArg)
+	if err != nil {
+		return fmt.Errorf("invalid number of required replicas: %s\n", firstArg)
+	}
+	secondArg := ctx.Args[1]
+	timeout, err := strconv.Atoi(secondArg)
+	if err != nil {
+		return fmt.Errorf("invalid value for timeout: %s\n", secondArg)
+	}
+
+	ctx.ServerConfig.PropagateCommand(FormatArray([]string{"REPLCONF", "GETACK", "*"}), true)
+
+	cont, cancel := context.WithTimeout(
+		context.Background(),
+		time.Duration(timeout)*time.Millisecond,
+	)
+	defer cancel()
+
+	count := ctx.ServerConfig.WaitForReplicas(cont, requiredReplicas)
+	fmt.Fprint(ctx.Out, FormatInteger(count))
+
 	return nil
 }
 
